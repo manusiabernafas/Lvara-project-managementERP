@@ -1,0 +1,6 @@
+{
+  "name": "LvaraERPProjectM",
+  "description": "Aplikasi ERP Project Management CRUD berbasis PWA dengan nuansa Retro Pixel-Art Ocean Cyan, papan Kanban, Analitik Proyek mendalam, Custom Kop & Logo Laporan, serta export Excel dan PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

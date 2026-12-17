@@ -1,0 +1,39 @@
+{
+  "id": "/",
+  "name": "LvaraERPProjectM",
+  "short_name": "LvaraERP",
+  "description": "Aplikasi web ERP Project Management CRUD berbasis PWA dengan AI Project Prompt Bar, Kanban Board, Analitik Proyek, dan Export Excel/PDF ber-Kop Custom.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0E7490",
+  "background_color": "#F5FBFD",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
