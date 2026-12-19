@@ -1,54 +1,85 @@
 'use client';
 
 import React, { useState } from 'react';
-import { KeyRound, ShieldCheck, UserCheck, X } from 'lucide-react';
-import { UserAccount } from '@/lib/types';
+import { KeyRound, Loader2, ShieldCheck, UserCheck, X } from 'lucide-react';
+import { AuditLogEntry, UserAccount } from '@/lib/types';
 
 interface LoginModalProps {
   isOpen: boolean;
   onClose: () => void;
-  users: UserAccount[];
   currentUser: UserAccount;
-  onLoginSuccess: (user: UserAccount) => void;
+  onLoginSuccess: (
+    user: UserAccount,
+    token: string,
+    auditEntry: AuditLogEntry | null
+  ) => void;
 }
 
 export function LoginModal({
   isOpen,
   onClose,
-  users,
   currentUser,
   onLoginSuccess,
 }: LoginModalProps) {
   const [email, setEmail] = useState(currentUser.email);
   const [pin, setPin] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const matched = users.find(
-      (u) =>
-        u.email.toLowerCase() === email.trim().toLowerCase() &&
-        u.pin === pin.trim()
-    );
-    if (!matched) {
-      setError('Email atau PIN 4-digit tidak cocok. Coba akun demo di bawah.');
-      return;
-    }
+    setSubmitting(true);
     setError(null);
-    setPin('');
-    onLoginSuccess(matched);
-    onClose();
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), pin: pin.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(
+          data?.error ||
+            'Email atau PIN 4-digit tidak cocok. Coba akun demo di atas.'
+        );
+        return;
+      }
+      setPin('');
+      onLoginSuccess(data.user, data.token, data.auditEntry || null);
+      onClose();
+    } catch {
+      setError('Gagal terhubung ke server autentikasi SQLite.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const loginDemo = (demoEmail: string, demoPin: string) => {
-    const matched = users.find((u) => u.email === demoEmail && u.pin === demoPin);
-    if (matched) {
-      setError(null);
+  const loginDemo = async (role: 'admin' | 'super_admin') => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/auth/switch-demo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(
+          data?.error ||
+            'Login cepat dinonaktifkan. Masukkan email & PIN di bawah.'
+        );
+        return;
+      }
       setPin('');
-      onLoginSuccess(matched);
+      onLoginSuccess(data.user, data.token, data.auditEntry || null);
       onClose();
+    } catch {
+      setError('Gagal terhubung ke server SQLite.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -87,8 +118,9 @@ export function LoginModal({
         <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={() => loginDemo('admin@lvaraerpprojectm.id', '1111')}
-            className="p-3 text-left bg-[#ECFEFF] hover:bg-[#67E8F9]/35 border border-[#0E7490]/40 rounded-xl transition-colors cursor-pointer"
+            disabled={submitting}
+            onClick={() => loginDemo('admin')}
+            className="p-3 text-left bg-[#ECFEFF] hover:bg-[#67E8F9]/35 border border-[#0E7490]/40 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
           >
             <div className="flex items-center gap-1.5 text-xs font-bold text-[#0E7490]">
               <UserCheck className="w-4 h-4" />
@@ -104,8 +136,9 @@ export function LoginModal({
 
           <button
             type="button"
-            onClick={() => loginDemo('superadmin@lvaraerpprojectm.id', '9999')}
-            className="p-3 text-left bg-[#083344] hover:bg-[#0E7490] text-white border border-[#083344] rounded-xl transition-colors cursor-pointer"
+            disabled={submitting}
+            onClick={() => loginDemo('super_admin')}
+            className="p-3 text-left bg-[#083344] hover:bg-[#0E7490] text-white border border-[#083344] rounded-xl transition-colors cursor-pointer disabled:opacity-60"
           >
             <div className="flex items-center gap-1.5 text-xs font-bold text-[#67E8F9]">
               <ShieldCheck className="w-4 h-4" />
@@ -137,7 +170,7 @@ export function LoginModal({
 
           <div>
             <label className="block text-xs font-semibold text-[#083344] mb-1">
-              PIN Akses (4 Digit)
+              PIN Akses (4–6 Digit)
             </label>
             <div className="relative">
               <KeyRound className="w-4 h-4 text-[#475569] absolute left-3 top-2.5" />
@@ -169,21 +202,24 @@ export function LoginModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold bg-[#0E7490] hover:bg-[#083344] text-white rounded-lg transition-colors cursor-pointer"
+              disabled={submitting}
+              className="px-4 py-2 text-xs font-semibold bg-[#0E7490] hover:bg-[#083344] text-white rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
-              Masuk Sekarang
+              {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Masuk Sekarang</span>
             </button>
           </div>
         </form>
 
         <div className="mt-4 pt-3 border-t border-[#083344]/10 text-[11px] text-[#475569] space-y-1">
           <p>
-            <strong>Admin:</strong> Create/Read/Update proyek & tugas, lihat
-            analitik, dan export PDF/Excel.
+            <strong>Autentikasi SQLite:</strong> PIN diverifikasi di server
+            dengan hash <em>scrypt</em>.
           </p>
           <p>
-            <strong>Super Admin:</strong> Full CRUD (hapus proyek), edit Kop &
-            Logo, ubah budget, kelola user, Audit Log, dan Reset Data Demo.
+            <strong>Admin:</strong> Create/Read/Update proyek & tugas, lihat
+            analitik, export PDF/Excel. <strong>Super Admin:</strong> Full CRUD,
+            Kop & Logo, budget, kelola user, Audit Log, & Reset Demo.
           </p>
         </div>
       </div>

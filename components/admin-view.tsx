@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  Database,
   History,
   Plus,
   RotateCcw,
@@ -12,14 +13,20 @@ import {
   X,
 } from 'lucide-react';
 import { formatTimestampID, uid } from '@/lib/format';
-import { AuditLogEntry, UserAccount, UserRole } from '@/lib/types';
+import {
+  AuditLogEntry,
+  DatabaseInfo,
+  UserAccount,
+  UserRole,
+} from '@/lib/types';
 
 interface AdminViewProps {
   users: UserAccount[];
   currentUser: UserAccount;
   auditLogs: AuditLogEntry[];
-  onCreateUser: (user: UserAccount) => void;
-  onUpdateUser: (user: UserAccount) => void;
+  dbInfo: DatabaseInfo;
+  onCreateUser: (user: UserAccount & { pin: string }) => void;
+  onUpdateUser: (user: UserAccount & { pin?: string }) => void;
   onDeleteUser: (userId: string) => void;
   onResetDemoData: () => void;
 }
@@ -28,6 +35,7 @@ export function AdminView({
   users,
   currentUser,
   auditLogs,
+  dbInfo,
   onCreateUser,
   onUpdateUser,
   onDeleteUser,
@@ -48,7 +56,7 @@ export function AdminView({
     name: '',
     email: '',
     role: 'admin',
-    pin: '1111',
+    pin: '',
     jabatan: 'Admin Proyek',
   });
 
@@ -75,7 +83,7 @@ export function AdminView({
       name: u.name,
       email: u.email,
       role: u.role,
-      pin: u.pin,
+      pin: '',
       jabatan: u.jabatan,
     });
     setIsUserModalOpen(true);
@@ -87,12 +95,21 @@ export function AdminView({
     if (editingUser) {
       onUpdateUser({
         ...editingUser,
-        ...userForm,
+        name: userForm.name.trim(),
+        email: userForm.email.trim(),
+        role: userForm.role,
+        jabatan: userForm.jabatan.trim(),
+        pin: userForm.pin.trim() || undefined,
       });
     } else {
+      if (userForm.pin.trim().length < 4) return;
       onCreateUser({
         id: uid('usr'),
-        ...userForm,
+        name: userForm.name.trim(),
+        email: userForm.email.trim(),
+        role: userForm.role,
+        jabatan: userForm.jabatan.trim(),
+        pin: userForm.pin.trim(),
       });
     }
     setIsUserModalOpen(false);
@@ -108,7 +125,7 @@ export function AdminView({
           </h1>
           <p className="text-sm text-[#475569] mt-1">
             Panel khusus Super Admin untuk mengelola akun Admin/Super Admin,
-            memantau riwayat perubahan, dan mengatur ulang data demo.
+            memantau riwayat perubahan, dan mengatur ulang database SQLite.
           </p>
         </div>
 
@@ -132,6 +149,42 @@ export function AdminView({
         </div>
       </div>
 
+      {/* SQLite Database Summary */}
+      <div className="mt-6 bg-white border border-[#083344]/20 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#ECFEFF] border border-[#0E7490]/30 flex items-center justify-center shrink-0">
+            <Database className="w-5 h-5 text-[#0E7490]" />
+          </div>
+          <div>
+            <h2 className="font-pixel text-base font-bold text-[#083344]">
+              Database {dbInfo.engine} ({dbInfo.dbFile})
+            </h2>
+            <p className="text-xs text-[#475569] mt-0.5">
+              Penyimpanan permanen terparameterisasi dengan sinkronisasi cache
+              offline-first ke perangkat.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
+          <div>
+            <span className="text-[#475569]">Proyek: </span>
+            <strong className="text-[#083344]">{dbInfo.projectsCount}</strong>
+          </div>
+          <div>
+            <span className="text-[#475569]">Tugas: </span>
+            <strong className="text-[#083344]">{dbInfo.tasksCount}</strong>
+          </div>
+          <div>
+            <span className="text-[#475569]">Akun: </span>
+            <strong className="text-[#083344]">{dbInfo.usersCount}</strong>
+          </div>
+          <div>
+            <span className="text-[#475569]">Audit Log: </span>
+            <strong className="text-[#083344]">{dbInfo.auditCount}</strong>
+          </div>
+        </div>
+      </div>
+
       {/* User Management Table */}
       <div className="mt-6 bg-white border border-[#083344]/20 rounded-2xl overflow-hidden">
         <div className="px-5 py-3.5 bg-[#ECFEFF] border-b border-[#083344]/15 flex items-center justify-between">
@@ -150,7 +203,7 @@ export function AdminView({
                 <th className="py-3 px-4">Nama & Jabatan</th>
                 <th className="py-3 px-4">Email</th>
                 <th className="py-3 px-4">Role</th>
-                <th className="py-3 px-4">PIN</th>
+                <th className="py-3 px-4">Status PIN</th>
                 <th className="py-3 px-4 text-right">Aksi</th>
               </tr>
             </thead>
@@ -178,8 +231,8 @@ export function AdminView({
                       {u.role === 'super_admin' ? 'SUPER ADMIN' : 'ADMIN'}
                     </span>
                   </td>
-                  <td className="py-3 px-4 font-mono text-xs text-[#475569] tabular-nums">
-                    {u.pin}
+                  <td className="py-3 px-4 text-xs text-[#475569]">
+                    Terenkripsi (scrypt)
                   </td>
                   <td className="py-3 px-4 text-right whitespace-nowrap">
                     <button
@@ -293,7 +346,10 @@ export function AdminView({
               </button>
             </div>
 
-            <form onSubmit={handleSaveUser} className="mt-4 space-y-3 text-xs sm:text-sm">
+            <form
+              onSubmit={handleSaveUser}
+              className="mt-4 space-y-3 text-xs sm:text-sm"
+            >
               <div>
                 <label className="block text-xs font-semibold text-[#083344] mb-1">
                   Nama Lengkap
@@ -357,14 +413,15 @@ export function AdminView({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#083344] mb-1">
-                    PIN Akses (4-6 Digit)
+                    {editingUser ? 'PIN Baru (Opsional)' : 'PIN Akses (4–6 Digit)'}
                   </label>
                   <input
-                    type="text"
-                    required
+                    type="password"
+                    required={!editingUser}
                     minLength={4}
                     maxLength={6}
                     value={userForm.pin}
+                    placeholder={editingUser ? 'Kosongkan jika tetap' : '1234'}
                     onChange={(e) =>
                       setUserForm({ ...userForm, pin: e.target.value })
                     }
@@ -405,8 +462,8 @@ export function AdminView({
               Reset Seluruh Data Demo?
             </h3>
             <p className="mt-2 text-xs sm:text-sm text-[#475569]">
-              Tindakan ini akan mengembalikan proyek, tugas Kanban, Kop Laporan,
-              dan daftar user ke data awal bawaan.
+              Tindakan ini akan mengembalikan tabel SQLite (proyek, tugas
+              Kanban, Kop Laporan, dan daftar user) ke data awal bawaan.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button

@@ -55,12 +55,12 @@ export function Navbar({
   return (
     <>
       <header className="sticky top-0 z-40 w-full bg-[#F5FBFD]/95 backdrop-blur-sm border-b border-[#083344]/15">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Brand Zone */}
           <button
             type="button"
             onClick={() => onSelectTab('beranda')}
-            className="font-pixel text-xl sm:text-2xl font-bold tracking-tight text-[#083344] hover:text-[#0E7490] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-pixel text-base sm:text-2xl font-bold tracking-tight text-[#083344] hover:text-[#0E7490] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             LvaraERPProjectM
           </button>
@@ -92,7 +92,7 @@ export function Navbar({
           </nav>
 
           {/* Right Action Zone */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Offline / Online indicator */}
             <div
               className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 ${
@@ -124,7 +124,7 @@ export function Navbar({
                   )
                 }
                 title="Klik untuk beralih cepat antara Admin & Super Admin"
-                className={`px-2.5 py-1.5 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   currentUser.role === 'super_admin'
                     ? 'bg-[#083344] text-[#67E8F9]'
                     : 'bg-[#ECFEFF] text-[#0E7490]'
@@ -135,14 +135,18 @@ export function Navbar({
                 ) : (
                   <UserCheck className="w-3.5 h-3.5" />
                 )}
-                <span>
+                <span className="hidden sm:inline">
                   {currentUser.role === 'super_admin' ? 'SUPER ADMIN' : 'ADMIN'}
+                </span>
+                <span className="sm:hidden">
+                  {currentUser.role === 'super_admin' ? 'SUPER' : 'ADMIN'}
                 </span>
               </button>
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="px-2.5 py-1.5 text-xs font-semibold text-[#083344] hover:bg-[#F5FBFD] border-l border-[#083344]/15 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                aria-label="Login"
+                className="px-2 sm:px-2.5 py-1.5 text-xs font-semibold text-[#083344] hover:bg-[#F5FBFD] border-l border-[#083344]/15 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <LogIn className="w-3.5 h-3.5 text-[#0E7490]" />
                 <span className="hidden md:inline">Login</span>
@@ -154,7 +158,7 @@ export function Navbar({
               <button
                 type="button"
                 onClick={handleInstallClick}
-                className="px-3 py-1.5 text-xs font-semibold bg-[#0E7490] hover:bg-[#083344] text-white rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold bg-[#0E7490] hover:bg-[#083344] text-white rounded-lg transition-colors flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Install Aplikasi (PWA)</span>

@@ -5,8 +5,17 @@ export interface UserAccount {
   name: string;
   email: string;
   role: UserRole;
-  pin: string;
+  pin?: string;
   jabatan: string;
+}
+
+export interface DatabaseInfo {
+  engine: 'SQLite' | 'localStorage';
+  dbFile: string;
+  projectsCount: number;
+  tasksCount: number;
+  usersCount: number;
+  auditCount: number;
 }
 
 export type ProjectStatus =

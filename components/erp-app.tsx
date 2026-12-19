@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, FileSpreadsheet, FileText } from 'lucide-react';
+import { CheckCircle2, Database, FileSpreadsheet, FileText } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { exportERPToExcel } from '@/lib/export-excel';
 import { exportERPToPDF } from '@/lib/export-pdf';
@@ -16,9 +16,8 @@ import {
 import {
   ActiveTab,
   AIProjectDraft,
-  AuditAction,
-  AuditEntity,
   AuditLogEntry,
+  DatabaseInfo,
   KopSuratConfig,
   Project,
   TaskItem,
@@ -39,7 +38,6 @@ const STORAGE_KEYS = {
   kop: 'lvara_kop_v1',
   users: 'lvara_users_v1',
   audit: 'lvara_audit_v1',
-  currentUserId: 'lvara_current_user_id_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -52,6 +50,14 @@ function readStorage<T>(key: string, fallback: T): T {
   }
 }
 
+const DEFAULT_USERS_PUBLIC: UserAccount[] = INITIAL_USERS.map((u) => ({
+  id: u.id,
+  name: u.name,
+  email: u.email,
+  role: u.role,
+  jabatan: u.jabatan,
+}));
+
 export function ErpApp() {
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('beranda');
@@ -59,10 +65,22 @@ export function ErpApp() {
   const [projects, setProjects] = useState<Project[]>(INITIAL_PROJECTS);
   const [tasks, setTasks] = useState<TaskItem[]>(INITIAL_TASKS);
   const [kop, setKop] = useState<KopSuratConfig>(INITIAL_KOP_SURAT);
-  const [users, setUsers] = useState<UserAccount[]>(INITIAL_USERS);
+  const [users, setUsers] = useState<UserAccount[]>(DEFAULT_USERS_PUBLIC);
   const [auditLogs, setAuditLogs] =
     useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
-  const [currentUser, setCurrentUser] = useState<UserAccount>(INITIAL_USERS[1]);
+  const [currentUser, setCurrentUser] = useState<UserAccount>(
+    DEFAULT_USERS_PUBLIC[1]
+  );
+  // Server-issued Bearer token held strictly in React memory (never persisted to localStorage)
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [dbInfo, setDbInfo] = useState<DatabaseInfo>({
+    engine: 'SQLite',
+    dbFile: 'data/lvaraerp.db',
+    projectsCount: INITIAL_PROJECTS.length,
+    tasksCount: INITIAL_TASKS.length,
+    usersCount: DEFAULT_USERS_PUBLIC.length,
+    auditCount: INITIAL_AUDIT_LOGS.length,
+  });
 
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -74,94 +92,119 @@ export function ErpApp() {
     }, 3200);
   };
 
-  // Load state from localStorage after mount (prevents SSR/CSR hydration mismatch)
+  const authHeaders = (): HeadersInit => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (sessionToken) {
+      headers.Authorization = `Bearer ${sessionToken}`;
+    }
+    return headers;
+  };
+
+  // Load state from SQLite API with localStorage offline fallback
   useEffect(() => {
-    queueMicrotask(() => {
-      const savedProjects = readStorage(STORAGE_KEYS.projects, INITIAL_PROJECTS);
-      const savedTasks = readStorage(STORAGE_KEYS.tasks, INITIAL_TASKS);
-      const savedKop = readStorage(STORAGE_KEYS.kop, INITIAL_KOP_SURAT);
-      const savedUsers = readStorage(STORAGE_KEYS.users, INITIAL_USERS);
-      const savedAudit = readStorage(STORAGE_KEYS.audit, INITIAL_AUDIT_LOGS);
-      const savedUserId = readStorage<string>(
-        STORAGE_KEYS.currentUserId,
-        INITIAL_USERS[1].id
-      );
+    let active = true;
+    async function bootstrap() {
+      try {
+        const res = await fetch('/api/erp/state', { cache: 'no-store' });
+        if (!res.ok) throw new Error('SQLite API unavailable');
+        const data = await res.json();
+        if (!active) return;
 
-      setProjects(savedProjects);
-      setTasks(savedTasks);
-      setKop(savedKop);
-      setUsers(savedUsers);
-      setAuditLogs(savedAudit);
+        setProjects(data.projects || INITIAL_PROJECTS);
+        setTasks(data.tasks || INITIAL_TASKS);
+        setKop(data.kop || INITIAL_KOP_SURAT);
+        setUsers(data.users || DEFAULT_USERS_PUBLIC);
+        setAuditLogs(data.auditLogs || INITIAL_AUDIT_LOGS);
+        if (data.dbInfo) setDbInfo(data.dbInfo);
 
-      const matchedUser =
-        savedUsers.find((u) => u.id === savedUserId) || savedUsers[0];
-      if (matchedUser) setCurrentUser(matchedUser);
-
-      setHydrated(true);
-    });
+        // Initialize a demo Super Admin session token in memory
+        const sessRes = await fetch('/api/auth/switch-demo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role: 'super_admin', silent: true }),
+        });
+        if (sessRes.ok && active) {
+          const sessData = await sessRes.json();
+          setSessionToken(sessData.token || null);
+          if (sessData.user) setCurrentUser(sessData.user);
+        } else if (data.users?.length && active) {
+          const fallbackUser =
+            data.users.find((u: UserAccount) => u.role === 'super_admin') ||
+            data.users[0];
+          setCurrentUser(fallbackUser);
+        }
+      } catch {
+        if (!active) return;
+        const savedProjects = readStorage(
+          STORAGE_KEYS.projects,
+          INITIAL_PROJECTS
+        );
+        const savedTasks = readStorage(STORAGE_KEYS.tasks, INITIAL_TASKS);
+        const savedKop = readStorage(STORAGE_KEYS.kop, INITIAL_KOP_SURAT);
+        const savedUsers = readStorage(
+          STORAGE_KEYS.users,
+          DEFAULT_USERS_PUBLIC
+        );
+        const savedAudit = readStorage(STORAGE_KEYS.audit, INITIAL_AUDIT_LOGS);
+        setProjects(savedProjects);
+        setTasks(savedTasks);
+        setKop(savedKop);
+        setUsers(savedUsers);
+        setAuditLogs(savedAudit);
+        setDbInfo({
+          engine: 'localStorage',
+          dbFile: 'offline-cache',
+          projectsCount: savedProjects.length,
+          tasksCount: savedTasks.length,
+          usersCount: savedUsers.length,
+          auditCount: savedAudit.length,
+        });
+      } finally {
+        if (active) setHydrated(true);
+      }
+    }
+    bootstrap();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Persist changes to localStorage
+  // Mirror state to localStorage for offline-first PWA continuity
   useEffect(() => {
     if (!hydrated) return;
     window.localStorage.setItem(
       STORAGE_KEYS.projects,
       JSON.stringify(projects)
     );
-  }, [projects, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
     window.localStorage.setItem(STORAGE_KEYS.tasks, JSON.stringify(tasks));
-  }, [tasks, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
     window.localStorage.setItem(STORAGE_KEYS.kop, JSON.stringify(kop));
-  }, [kop, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
     window.localStorage.setItem(STORAGE_KEYS.users, JSON.stringify(users));
-  }, [users, hydrated]);
+    window.localStorage.setItem(STORAGE_KEYS.audit, JSON.stringify(auditLogs));
+  }, [projects, tasks, kop, users, auditLogs, hydrated]);
 
+  // Keep dbInfo counters synced
   useEffect(() => {
     if (!hydrated) return;
-    window.localStorage.setItem(
-      STORAGE_KEYS.audit,
-      JSON.stringify(auditLogs)
-    );
-  }, [auditLogs, hydrated]);
+    queueMicrotask(() => {
+      setDbInfo((prev) => ({
+        ...prev,
+        projectsCount: projects.length,
+        tasksCount: tasks.length,
+        usersCount: users.length,
+        auditCount: auditLogs.length,
+      }));
+    });
+  }, [projects.length, tasks.length, users.length, auditLogs.length, hydrated]);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    window.localStorage.setItem(
-      STORAGE_KEYS.currentUserId,
-      JSON.stringify(currentUser.id)
-    );
-  }, [currentUser, hydrated]);
-
-  const appendAudit = (
-    action: AuditAction,
-    entity: AuditEntity,
-    detail: string,
-    actor: UserAccount = currentUser
-  ) => {
-    const entry: AuditLogEntry = {
-      id: uid('log'),
-      timestamp: new Date().toISOString(),
-      userName: actor.name,
-      userEmail: actor.email,
-      userRole: actor.role,
-      action,
-      entity,
-      detail,
-    };
+  const pushAudit = (entry: AuditLogEntry | null | undefined) => {
+    if (!entry) return;
     setAuditLogs((prev) => [entry, ...prev].slice(0, 150));
   };
 
   // AI Draft acceptance handler
-  const handleAcceptAIDraft = (draft: AIProjectDraft) => {
+  const handleAcceptAIDraft = async (draft: AIProjectDraft) => {
     const projectId = uid('prj');
     const code = `LVR-2026-${String(projects.length + 1).padStart(2, '0')}`;
     const newProject: Project = {
@@ -199,172 +242,338 @@ export function ErpApp() {
       loggedHours: 0,
     }));
 
-    setProjects((prev) => [newProject, ...prev]);
-    setTasks((prev) => [...newTasks, ...prev]);
-    appendAudit(
-      'CREATE',
-      'Proyek',
-      `Membuat proyek "${newProject.name}" (${code}) beserta ${newTasks.length} tugas via AI Prompt Bar.`
-    );
-    showToast(
-      `Proyek "${newProject.name}" & ${newTasks.length} tugas berhasil ditambahkan!`
-    );
-    setActiveTab('proyek');
+    try {
+      const res = await fetch('/api/erp/projects', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ project: newProject, initialTasks: newTasks }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setProjects((prev) => [data.project, ...prev]);
+        setTasks((prev) => [...data.tasks, ...prev]);
+        pushAudit(data.auditEntry);
+        showToast(
+          `Proyek "${data.project.name}" & ${data.tasks.length} tugas disimpan ke SQLite!`
+        );
+        setActiveTab('proyek');
+        return;
+      }
+      const err = await res.json();
+      showToast(err?.error || 'Gagal menyimpan proyek ke SQLite.');
+    } catch {
+      setProjects((prev) => [newProject, ...prev]);
+      setTasks((prev) => [...newTasks, ...prev]);
+      showToast(`Proyek "${newProject.name}" disimpan secara offline.`);
+      setActiveTab('proyek');
+    }
   };
 
   // Project CRUD
-  const handleCreateProject = (project: Project) => {
-    setProjects((prev) => [project, ...prev]);
-    appendAudit(
-      'CREATE',
-      'Proyek',
-      `Menambahkan proyek ${project.code} — ${project.name}.`
-    );
-    showToast(`Proyek ${project.code} berhasil dibuat.`);
+  const handleCreateProject = async (project: Project) => {
+    try {
+      const res = await fetch('/api/erp/projects', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ project }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal membuat proyek.');
+        return;
+      }
+      setProjects((prev) => [data.project, ...prev]);
+      pushAudit(data.auditEntry);
+      showToast(`Proyek ${data.project.code} disimpan ke SQLite.`);
+    } catch {
+      setProjects((prev) => [project, ...prev]);
+      showToast(`Proyek ${project.code} disimpan secara offline.`);
+    }
   };
 
-  const handleUpdateProject = (project: Project) => {
-    setProjects((prev) =>
-      prev.map((p) => (p.id === project.id ? project : p))
-    );
-    appendAudit(
-      'UPDATE',
-      'Proyek',
-      `Memperbarui data proyek ${project.code} (${project.status}, progres ${project.progress}%).`
-    );
-    showToast(`Proyek ${project.code} diperbarui.`);
+  const handleUpdateProject = async (project: Project) => {
+    try {
+      const res = await fetch(
+        `/api/erp/projects/${encodeURIComponent(project.id)}`,
+        {
+          method: 'PUT',
+          headers: authHeaders(),
+          body: JSON.stringify(project),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal memperbarui proyek.');
+        return;
+      }
+      setProjects((prev) =>
+        prev.map((p) => (p.id === data.project.id ? data.project : p))
+      );
+      pushAudit(data.auditEntry);
+      showToast(`Proyek ${data.project.code} diperbarui di SQLite.`);
+    } catch {
+      setProjects((prev) =>
+        prev.map((p) => (p.id === project.id ? project : p))
+      );
+      showToast(`Proyek ${project.code} diperbarui secara offline.`);
+    }
   };
 
-  const handleDeleteProject = (projectId: string) => {
+  const handleDeleteProject = async (projectId: string) => {
     if (currentUser.role !== 'super_admin') return;
-    const target = projects.find((p) => p.id === projectId);
-    setProjects((prev) => prev.filter((p) => p.id !== projectId));
-    setTasks((prev) => prev.filter((t) => t.projectId !== projectId));
-    appendAudit(
-      'DELETE',
-      'Proyek',
-      `Menghapus permanen proyek ${target ? `${target.code} — ${target.name}` : projectId}.`
-    );
-    showToast('Proyek dihapus permanen.');
+    try {
+      const res = await fetch(
+        `/api/erp/projects/${encodeURIComponent(projectId)}`,
+        {
+          method: 'DELETE',
+          headers: authHeaders(),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal menghapus proyek.');
+        return;
+      }
+      setProjects((prev) => prev.filter((p) => p.id !== projectId));
+      setTasks((prev) => prev.filter((t) => t.projectId !== projectId));
+      pushAudit(data.auditEntry);
+      showToast('Proyek dihapus permanen dari SQLite.');
+    } catch {
+      setProjects((prev) => prev.filter((p) => p.id !== projectId));
+      setTasks((prev) => prev.filter((t) => t.projectId !== projectId));
+      showToast('Proyek dihapus dari cache lokal.');
+    }
   };
 
   // Task CRUD
-  const handleCreateTask = (task: TaskItem) => {
-    setTasks((prev) => [task, ...prev]);
-    appendAudit('CREATE', 'Task', `Menambahkan task "${task.title}".`);
-    showToast('Tugas baru ditambahkan ke Kanban.');
+  const handleCreateTask = async (task: TaskItem) => {
+    try {
+      const res = await fetch('/api/erp/tasks', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(task),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal menambah tugas.');
+        return;
+      }
+      setTasks((prev) => [data.task, ...prev]);
+      pushAudit(data.auditEntry);
+      showToast('Tugas baru disimpan ke SQLite.');
+    } catch {
+      setTasks((prev) => [task, ...prev]);
+      showToast('Tugas baru disimpan secara offline.');
+    }
   };
 
-  const handleUpdateTask = (task: TaskItem) => {
+  const handleUpdateTask = async (task: TaskItem) => {
     setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
-    appendAudit(
-      'UPDATE',
-      'Task',
-      `Memperbarui task "${task.title}" (status: ${task.status}).`
-    );
+    try {
+      const res = await fetch(`/api/erp/tasks/${encodeURIComponent(task.id)}`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify(task),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        pushAudit(data.auditEntry);
+      }
+    } catch {
+      // Offline cache already updated
+    }
   };
 
-  const handleDeleteTask = (taskId: string) => {
-    const target = tasks.find((t) => t.id === taskId);
-    setTasks((prev) => prev.filter((t) => t.id !== taskId));
-    appendAudit(
-      'DELETE',
-      'Task',
-      `Menghapus task "${target?.title || taskId}".`
-    );
-    showToast('Tugas dihapus dari Kanban.');
+  const handleDeleteTask = async (taskId: string) => {
+    try {
+      const res = await fetch(`/api/erp/tasks/${encodeURIComponent(taskId)}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal menghapus tugas.');
+        return;
+      }
+      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      pushAudit(data.auditEntry);
+      showToast('Tugas dihapus dari SQLite.');
+    } catch {
+      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      showToast('Tugas dihapus dari cache lokal.');
+    }
   };
 
   // Kop & Logo
-  const handleSaveKop = (nextKop: KopSuratConfig) => {
+  const handleSaveKop = async (nextKop: KopSuratConfig) => {
     if (currentUser.role !== 'super_admin') return;
-    setKop(nextKop);
-    appendAudit(
-      'UPDATE',
-      'Kop Laporan',
-      `Memperbarui Kop & Logo untuk ${nextKop.namaPerusahaan}.`
-    );
-    showToast('Custom Kop & Logo Laporan berhasil disimpan.');
+    try {
+      const res = await fetch('/api/erp/kop', {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify(nextKop),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal menyimpan Kop & Logo.');
+        return;
+      }
+      setKop(data.kop);
+      pushAudit(data.auditEntry);
+      showToast('Custom Kop & Logo Laporan disimpan ke SQLite.');
+    } catch {
+      setKop(nextKop);
+      showToast('Custom Kop & Logo disimpan secara offline.');
+    }
   };
 
   // User Management
-  const handleCreateUser = (u: UserAccount) => {
+  const handleCreateUser = async (u: UserAccount & { pin: string }) => {
     if (currentUser.role !== 'super_admin') return;
-    setUsers((prev) => [...prev, u]);
-    appendAudit('CREATE', 'User', `Menambahkan akun ${u.name} (${u.role}).`);
-    showToast(`Akun ${u.name} ditambahkan.`);
+    try {
+      const res = await fetch('/api/erp/users', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(u),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal menambah akun.');
+        return;
+      }
+      setUsers((prev) => [...prev, data.user]);
+      pushAudit(data.auditEntry);
+      showToast(`Akun ${data.user.name} disimpan ke SQLite.`);
+    } catch {
+      showToast('Tidak dapat menambah akun saat offline.');
+    }
   };
 
-  const handleUpdateUser = (u: UserAccount) => {
+  const handleUpdateUser = async (u: UserAccount & { pin?: string }) => {
     if (currentUser.role !== 'super_admin') return;
-    setUsers((prev) => prev.map((item) => (item.id === u.id ? u : item)));
-    if (currentUser.id === u.id) setCurrentUser(u);
-    appendAudit('UPDATE', 'User', `Memperbarui akun ${u.name} (${u.role}).`);
-    showToast(`Akun ${u.name} diperbarui.`);
+    try {
+      const res = await fetch(`/api/erp/users/${encodeURIComponent(u.id)}`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify(u),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal memperbarui akun.');
+        return;
+      }
+      setUsers((prev) =>
+        prev.map((item) => (item.id === data.user.id ? data.user : item))
+      );
+      if (currentUser.id === data.user.id) setCurrentUser(data.user);
+      pushAudit(data.auditEntry);
+      showToast(`Akun ${data.user.name} diperbarui.`);
+    } catch {
+      showToast('Tidak dapat memperbarui akun saat offline.');
+    }
   };
 
-  const handleDeleteUser = (userId: string) => {
+  const handleDeleteUser = async (userId: string) => {
     if (currentUser.role !== 'super_admin') return;
-    const target = users.find((u) => u.id === userId);
-    setUsers((prev) => prev.filter((u) => u.id !== userId));
-    appendAudit('DELETE', 'User', `Menghapus akun ${target?.name || userId}.`);
-    showToast('Akun pengguna dihapus.');
+    try {
+      const res = await fetch(`/api/erp/users/${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal menghapus akun.');
+        return;
+      }
+      setUsers((prev) => prev.filter((u) => u.id !== userId));
+      pushAudit(data.auditEntry);
+      showToast('Akun pengguna dihapus dari SQLite.');
+    } catch {
+      showToast('Tidak dapat menghapus akun saat offline.');
+    }
   };
 
   // Role switching & Login
-  const handleQuickSwitchRole = (targetRole: 'admin' | 'super_admin') => {
-    const found = users.find((u) => u.role === targetRole);
-    if (!found) return;
-    setCurrentUser(found);
-    if (targetRole !== 'super_admin' && activeTab === 'admin') {
-      setActiveTab('proyek');
+  const handleQuickSwitchRole = async (targetRole: 'admin' | 'super_admin') => {
+    try {
+      const res = await fetch('/api/auth/switch-demo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: targetRole }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Silakan gunakan tombol Login.');
+        setIsLoginOpen(true);
+        return;
+      }
+      setSessionToken(data.token);
+      setCurrentUser(data.user);
+      pushAudit(data.auditEntry);
+      if (targetRole !== 'super_admin' && activeTab === 'admin') {
+        setActiveTab('proyek');
+      }
+      showToast(
+        `Berhasil beralih ke ${data.user.name} (${
+          targetRole === 'super_admin' ? 'SUPER ADMIN' : 'ADMIN'
+        }).`
+      );
+    } catch {
+      showToast('Mode offline: gagal beralih sesi server.');
     }
-    appendAudit(
-      'LOGIN',
-      'Sistem',
-      `Beralih peran cepat ke ${found.name} (${targetRole === 'super_admin' ? 'SUPER ADMIN' : 'ADMIN'}).`,
-      found
-    );
-    showToast(
-      `Berhasil beralih ke ${found.name} (${
-        targetRole === 'super_admin' ? 'SUPER ADMIN' : 'ADMIN'
-      }).`
-    );
   };
 
-  const handleLoginSuccess = (u: UserAccount) => {
+  const handleLoginSuccess = (
+    u: UserAccount,
+    token: string,
+    auditEntry: AuditLogEntry | null
+  ) => {
+    setSessionToken(token);
     setCurrentUser(u);
+    pushAudit(auditEntry);
     if (u.role !== 'super_admin' && activeTab === 'admin') {
       setActiveTab('proyek');
     }
-    appendAudit(
-      'LOGIN',
-      'Sistem',
-      `Login ke aplikasi sebagai ${u.name} (${u.role === 'super_admin' ? 'SUPER ADMIN' : 'ADMIN'}).`,
-      u
-    );
     showToast(`Selamat datang, ${u.name}!`);
   };
 
-  const handleResetDemoData = () => {
+  const handleResetDemoData = async () => {
     if (currentUser.role !== 'super_admin') return;
-    setProjects(INITIAL_PROJECTS);
-    setTasks(INITIAL_TASKS);
-    setKop(INITIAL_KOP_SURAT);
-    setUsers(INITIAL_USERS);
-    setCurrentUser(INITIAL_USERS[1]);
-    const resetEntry: AuditLogEntry = {
-      id: uid('log'),
-      timestamp: new Date().toISOString(),
-      userName: currentUser.name,
-      userEmail: currentUser.email,
-      userRole: currentUser.role,
-      action: 'RESET',
-      entity: 'Sistem',
-      detail: 'Mengembalikan seluruh data proyek, Kanban, Kop, dan user ke data demo awal.',
-    };
-    setAuditLogs([resetEntry, ...INITIAL_AUDIT_LOGS]);
-    showToast('Seluruh data demo berhasil direset.');
+    try {
+      const res = await fetch('/api/erp/reset', {
+        method: 'POST',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || 'Gagal mereset database SQLite.');
+        return;
+      }
+      setProjects(data.projects);
+      setTasks(data.tasks);
+      setKop(data.kop);
+      setUsers(data.users);
+      setAuditLogs(data.auditLogs);
+      if (data.dbInfo) setDbInfo(data.dbInfo);
+      if (data.token) setSessionToken(data.token);
+      if (data.user) setCurrentUser(data.user);
+      showToast('Database SQLite berhasil direset ke data demo.');
+    } catch {
+      showToast('Tidak dapat mereset SQLite saat offline.');
+    }
+  };
+
+  const recordExportAudit = (detail: string) => {
+    fetch('/api/erp/audit', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ detail }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.auditEntry) pushAudit(d.auditEntry);
+      })
+      .catch(() => undefined);
   };
 
   // Exports
@@ -376,9 +585,7 @@ export function ErpApp() {
       auditLogs,
       currentUser,
     });
-    appendAudit(
-      'EXPORT',
-      'Sistem',
+    recordExportAudit(
       `Mengunduh laporan Excel (${filename}) dengan Kop ${kop.namaPerusahaan}.`
     );
     showToast(`Berhasil export ${filename}`);
@@ -391,9 +598,7 @@ export function ErpApp() {
       kop,
       currentUser,
     });
-    appendAudit(
-      'EXPORT',
-      'Sistem',
+    recordExportAudit(
       `Mengunduh laporan PDF (${filename}) dengan Kop & Logo ${kop.namaPerusahaan}.`
     );
     showToast(`Berhasil export ${filename}`);
@@ -407,7 +612,7 @@ export function ErpApp() {
             LvaraERPProjectM
           </p>
           <p className="text-xs text-[#475569] mt-1">
-            Memuat ruang kerja ERP offline-first...
+            Menghubungkan ke database SQLite & ruang kerja PWA...
           </p>
         </div>
       </div>
@@ -499,6 +704,7 @@ export function ErpApp() {
               users={users}
               currentUser={currentUser}
               auditLogs={auditLogs}
+              dbInfo={dbInfo}
               onCreateUser={handleCreateUser}
               onUpdateUser={handleUpdateUser}
               onDeleteUser={handleDeleteUser}
@@ -511,14 +717,20 @@ export function ErpApp() {
       {/* Clean Footer */}
       <footer className="border-t border-[#083344]/15 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#475569]">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
             <span className="font-pixel text-sm font-bold text-[#083344]">
               LvaraERPProjectM
             </span>
             <span>·</span>
             <span>
-              Aktif: <strong className="text-[#083344]">{currentUser.name}</strong> (
+              Aktif:{' '}
+              <strong className="text-[#083344]">{currentUser.name}</strong> (
               {currentUser.role === 'super_admin' ? 'SUPER ADMIN' : 'ADMIN'})
+            </span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              <Database className="w-3.5 h-3.5 text-[#0E7490]" />
+              {dbInfo.engine} ({dbInfo.dbFile})
             </span>
           </div>
 
@@ -546,7 +758,6 @@ export function ErpApp() {
       <LoginModal
         isOpen={isLoginOpen}
         onClose={() => setIsLoginOpen(false)}
-        users={users}
         currentUser={currentUser}
         onLoginSuccess={handleLoginSuccess}
       />
